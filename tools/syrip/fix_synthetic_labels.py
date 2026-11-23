@@ -40,7 +40,7 @@ def by_file(d):
     return {im['file_name']: (im, anns[im['id']]) for im in d['images']}
 
 
-def check_against_images(d, image_dir):
+def check_against_images(d, image_dir, keypoints=True):
     """Return a list of problems: missing files, size mismatches, keypoints outside."""
     anns = {a['image_id']: a for a in d['annotations']}
     problems = []
@@ -53,7 +53,7 @@ def check_against_images(d, image_dir):
         if (w, h) != (im['width'], im['height']):
             problems.append('%s: file %dx%d, json %dx%d'
                             % (im['file_name'], w, h, im['width'], im['height']))
-        k = anns[im['id']]['keypoints']
+        k = anns[im['id']]['keypoints'] if keypoints else []
         for j in range(len(k) // 3):
             x, y, v = k[3 * j:3 * j + 3]
             if v > 0 and not (-1 <= x <= w + 1 and -1 <= y <= h + 1):
