@@ -311,15 +311,13 @@ class SYRIPDataset(JointsDataset):
         )
 
         # person x (keypoints)
+        # Map each image path back to its annotation id. (Parsing the id out of the
+        # path failed on Windows separators and for split names other than the three
+        # original ones, e.g. validate500_infant.)
+        path_to_id = {self.image_path_from_index(i): i for i in self.image_set_index}
         _kpts = []
         for idx, kpt in enumerate(preds):
-            if self.image_set == 'validate_infant':
-                _img = int(img_path[idx].split('/')[-1][4:-4])
-            elif self.image_set == 'train_pre_infant' or self.image_set == 'train_infant':
-                _img = int(img_path[idx].split('/')[-1][5:-4])
-            else:
-                _img = int(img_path[idx][-16:-4])
-            #print(_img)
+            _img = path_to_id[img_path[idx]]
             _kpts.append({
                 'keypoints': kpt,
                 'center': all_boxes[idx][0:2],
