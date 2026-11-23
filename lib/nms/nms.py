@@ -10,8 +10,16 @@ from __future__ import print_function
 
 import numpy as np
 
-from .cpu_nms import cpu_nms
-from .gpu_nms import gpu_nms
+# Compiled NMS extensions are optional (prebuilt .so files are Linux-only);
+# the OKS NMS used by the SyRIP/COCO datasets is pure Python.
+try:
+    from .cpu_nms import cpu_nms
+except ImportError:
+    cpu_nms = None
+try:
+    from .gpu_nms import gpu_nms
+except ImportError:
+    gpu_nms = None
 
 
 def py_nms_wrapper(thresh):

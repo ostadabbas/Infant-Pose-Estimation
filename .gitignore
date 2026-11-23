@@ -48,3 +48,10 @@ Thumbs.db
 *.mov
 *.wmv
 
+# Local data, weights and run outputs. Anchored to the repo root so that
+# lib/models/ and syn_generation/{data,output}/ are not ignored.
+/data/
+/models/
+/output/
+/log/
+__pycache__/
