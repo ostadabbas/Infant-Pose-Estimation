@@ -101,6 +101,11 @@ def train(config, train_loader, model, criterion, optimizer, epoch,
             save_debug_images(config, input, meta, target, pred*4, output,
                               prefix)
 
+def set_requires_grad(model, flag):
+    for param in model.parameters():
+        param.requires_grad_(flag)
+
+
 def train_adaptive(config, train_loader, model_p, model_d, criterion_p, criterion_d, optimizer_p, optimizer_d, epoch, output_dir, tb_log_dir, writer_dict,losses_P_list, losses_D_list, acces_P_list, acces_D_list, acc_num_total, num, losses_p, acc_p, losses_d):
     batch_time = AverageMeter()
     data_time = AverageMeter()
@@ -132,23 +137,29 @@ def train_adaptive(config, train_loader, model_p, model_d, criterion_p, criterio
         optimizer_d.zero_grad()
   
         
-        ######## Step II: Pose_Net Update ########     
+        ######## Step II: Pose_Net Update ########
+        # The domain classifier is locked in this step (paper Sec. IV-B, Stage II).
+        # Previously loss_p.backward() also wrote -LAMBDA * dL_D/dtheta_d into D's
+        # .grad, which was never cleared and got added to D's own gradient in the
+        # next Step I. Gradients still flow through D into the pose features.
+        set_requires_grad(model_d, False)
         domain_logits_p = model_d(feature_outputs)
-        
+
         target = target.cuda(non_blocking=True)
         target_weight = target_weight.cuda(non_blocking=True)
         loss_p = criterion_p(outputs, target, target_weight) - config.TRAIN.LAMBDA * criterion_d(domain_logits_p, domain_label)
         loss_d_2 = criterion_d(domain_logits_p, domain_label)
-  
+
 
         # compute gradient and do update step
         num_p += 1
         if num_p == 1:
             loss_p.backward(retain_graph = True)
-            optimizer_p.step()  
+            optimizer_p.step()
             optimizer_p.zero_grad()
             num_p = 0
-           
+        set_requires_grad(model_d, True)
+
 
         # measure accuracy and record loss
         losses_p.update(loss_p.item(), input.size(0))
