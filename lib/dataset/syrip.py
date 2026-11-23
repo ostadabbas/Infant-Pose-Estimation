@@ -245,17 +245,11 @@ class SYRIPDataset(JointsDataset):
         return center, scale
 
     def image_path_from_index(self, index):
-        if self.image_set == 'validate_infant':
-            data_name = self.image_set
-            file_name = 'test' + str(index) + '.jpg'
-        elif self.image_set == 'train_pre_infant' or self.image_set == 'train_infant':
-            data_name = self.image_set
-            file_name = 'train' + '%05d.jpg' % index
-
-        image_path = os.path.join(
-            self.root, 'images', data_name, file_name)
-
-        return image_path
+        # Use the file_name stored in the annotation json, so any split name
+        # (e.g. validate500_infant) works. For the original splits this gives
+        # the same paths as before: test<id>.jpg / train<id:05d>.jpg.
+        file_name = self.syrip.loadImgs(index)[0]['file_name']
+        return os.path.join(self.root, 'images', self.image_set, file_name)
 
     def _load_syrip_person_detection_results(self):
         all_boxes = None
