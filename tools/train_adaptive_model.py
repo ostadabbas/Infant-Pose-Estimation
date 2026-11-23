@@ -356,12 +356,15 @@ def main():
             'best_state_dict': model_p.module.state_dict(),
             'perf': perf_indicator,
             'optimizer': optimizer_p.state_dict(),
-        }, best_model, final_output_dir)
+        }, best_model and cfg.TRAIN.SAVE_BEST_ON_TEST, final_output_dir)
 
     final_model_state_file = os.path.join(final_output_dir,
                                           'final_state.pth')
     logger.info('saving final model state to {}'.format(
         final_model_state_file))
+    logger.info('=> report final_state.pth (last epoch); the per-epoch scores above are on '
+                'the test set and are for monitoring only (TRAIN.SAVE_BEST_ON_TEST={})'.format(
+                    cfg.TRAIN.SAVE_BEST_ON_TEST))
     torch.save(model_p.module.state_dict(), final_model_state_file)
     writer_dict['writer'].close()
 
