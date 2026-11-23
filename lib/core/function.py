@@ -101,6 +101,24 @@ def train(config, train_loader, model, criterion, optimizer, epoch,
             save_debug_images(config, input, meta, target, pred*4, output,
                               prefix)
 
+def adversarial_term(config, criterion_d, domain_logits, domain_label):
+    """Domain term added to the pose loss, selected by TRAIN.ADV_LOSS.
+
+    'neg_bce'   (default, original FiDIP): -LAMBDA * BCE(D(f), domain).
+                Unbounded below: the pose net is rewarded for making D arbitrarily
+                wrong, which can destabilise training at larger LAMBDA.
+    'confusion' : +LAMBDA * BCE(D(f), 0.5), domain confusion (Tzeng et al., 2015).
+                Bounded below by LAMBDA*ln 2; its gradient w.r.t. the logit is
+                sigmoid(z) - 0.5, i.e. zero when D outputs 0.5.
+    """
+    mode = config.TRAIN.ADV_LOSS
+    if mode == 'neg_bce':
+        return -config.TRAIN.LAMBDA * criterion_d(domain_logits, domain_label)
+    if mode == 'confusion':
+        return config.TRAIN.LAMBDA * criterion_d(domain_logits, torch.full_like(domain_label, 0.5))
+    raise ValueError("unknown TRAIN.ADV_LOSS '{}' (use 'neg_bce' or 'confusion')".format(mode))
+
+
 def set_requires_grad(model, flag):
     for param in model.parameters():
         param.requires_grad_(flag)
@@ -147,7 +165,7 @@ def train_adaptive(config, train_loader, model_p, model_d, criterion_p, criterio
 
         target = target.cuda(non_blocking=True)
         target_weight = target_weight.cuda(non_blocking=True)
-        loss_p = criterion_p(outputs, target, target_weight) - config.TRAIN.LAMBDA * criterion_d(domain_logits_p, domain_label)
+        loss_p = criterion_p(outputs, target, target_weight) + adversarial_term(config, criterion_d, domain_logits_p, domain_label)
         loss_d_2 = criterion_d(domain_logits_p, domain_label)
 
 
