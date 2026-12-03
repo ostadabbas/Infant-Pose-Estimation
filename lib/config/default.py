@@ -89,6 +89,15 @@ _C.TRAIN.BEGIN_EPOCH = 0
 _C.TRAIN.END_EPOCH = 140
 
 _C.TRAIN.LAMBDA = 0.0005
+# Adversarial term in the pose loss (see core.function.adversarial_term):
+#   'neg_bce'   original FiDIP, loss_p = MSE - LAMBDA * BCE(D(f), domain)
+#   'confusion' bounded,        loss_p = MSE + LAMBDA * BCE(D(f), 0.5)
+_C.TRAIN.ADV_LOSS = 'neg_bce'
+
+# The validation split evaluated after every epoch is the test set (Test100).
+# By default the reported model is the last epoch (final_state.pth); set True to
+# also write model_best.pth chosen by test AP (test-set selection, not for reporting).
+_C.TRAIN.SAVE_BEST_ON_TEST = False
 
 _C.TRAIN.RESUME = False
 _C.TRAIN.CHECKPOINT = ''

@@ -1,3 +1,11 @@
+# FiDIP paper recipe (Huang et al., FG 2021, arXiv:2010.06100v5 Sec. V), the default.
+# Pose net initialised from COCO DarkPose HRNet-W48 (all layers incl. the heatmap head);
+# domain classifier pre-trained 1 epoch (batch 128), then 100 epochs at batch 64,
+# Adam 1e-3, LAMBDA 5e-4, D locked during the pose step. The LR schedule is not given
+# in the paper; [70, 90] x0.1 follows the reference reproduction (abuchele fork).
+# Batch 64 at 384x288 needs a large GPU (A100/H200 80 GB).
+# Weights file name is ASCII (the Drive file name uses a multiplication sign; rename it).
+# Data: SyRIP v1.1 at DATASET.ROOT. Old config: w48_384x288_adam_lr1e-4_infant_legacy.yaml
 AUTO_RESUME: true
 CUDNN:
   BENCHMARK: true
@@ -27,7 +35,7 @@ MODEL:
   INIT_WEIGHTS: true
   NAME: adaptive_pose_hrnet
   NUM_JOINTS: 17
-  PRETRAINED: ''#models/pytorch/imagenet/hrnet_w48-8ef0771d.pth'
+  PRETRAINED: 'models/coco/w48_384x288.pth'
   TARGET_TYPE: gaussian
   IMAGE_SIZE:
   - 288
@@ -38,17 +46,7 @@ MODEL:
   SIGMA: 3
   EXTRA:
     PRETRAINED_LAYERS:
-    - 'conv1'
-    - 'bn1'
-    - 'conv2'
-    - 'bn2'
-    - 'layer1'
-    - 'transition1'
-    - 'stage2'
-    - 'transition2'
-    - 'stage3'
-    - 'transition3'
-    - 'stage4'
+    - '*'
     FINAL_CONV_KERNEL: 1
     STAGE2:
       NUM_MODULES: 1
@@ -92,20 +90,21 @@ MODEL:
 LOSS:
   USE_TARGET_WEIGHT: true
 TRAIN:
-  PRE_BATCH_SIZE_PER_GPU: 16
-  BATCH_SIZE_PER_GPU: 20
+  PRE_BATCH_SIZE_PER_GPU: 128
+  BATCH_SIZE_PER_GPU: 64
   CHECKPOINT: ''
   SHUFFLE: true
-  PRE_EPOCH: 0
+  PRE_EPOCH: 1
   BEGIN_EPOCH: 0
-  END_EPOCH: 20 
-  LAMBDA: 0.000
+  END_EPOCH: 100
+  LAMBDA: 0.0005
+  ADV_LOSS: 'neg_bce'
   OPTIMIZER: adam
-  LR: 0.0001
+  LR: 0.001
   LR_FACTOR: 0.1
   LR_STEP:
-  - 40
-  - 200
+  - 70
+  - 90
   WD: 0.0001
   GAMMA1: 0.99
   GAMMA2: 0.0
@@ -117,7 +116,7 @@ TEST:
   BBOX_THRE: 1.0
   IMAGE_THRE: 0.0
   IN_VIS_THRE: 0.2
-  MODEL_FILE: 'models/coco/w48_384×288.pth'
+  MODEL_FILE: 'models/coco/w48_384x288.pth'
   NMS_THRE: 1.0
   OKS_THRE: 0.9
   USE_GT_BBOX: true

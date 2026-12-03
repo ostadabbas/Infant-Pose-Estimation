@@ -527,9 +527,17 @@ class PoseHighResolutionNet(nn.Module):
             need_init_state_dict = {}
             for name, m in pretrained_state_dict.items():
                 if name.split('.')[0] in self.pretrained_layers \
-                   or self.pretrained_layers[0] is '*':
+                   or self.pretrained_layers[0] == '*':
                     need_init_state_dict[name] = m
-            self.load_state_dict(need_init_state_dict, strict=False)
+            # strict=False because PRETRAINED_LAYERS may select a subset, but say what
+            # was (not) loaded: a silent no-op load means training from random weights.
+            missing, unexpected = self.load_state_dict(need_init_state_dict, strict=False)
+            if not need_init_state_dict or unexpected:
+                raise ValueError('{}: no matching weights loaded (unexpected keys: {})'.format(
+                    pretrained, unexpected[:5]))
+            logger.info('=> loaded {} tensors; not from the checkpoint: {}'.format(
+                len(need_init_state_dict),
+                sorted({k.split('.')[0] for k in missing}) or 'none'))
             '''
             checkpoint = torch.load(pretrained)
             

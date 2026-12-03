@@ -101,6 +101,29 @@ def train(config, train_loader, model, criterion, optimizer, epoch,
             save_debug_images(config, input, meta, target, pred*4, output,
                               prefix)
 
+def adversarial_term(config, criterion_d, domain_logits, domain_label):
+    """Domain term added to the pose loss, selected by TRAIN.ADV_LOSS.
+
+    'neg_bce'   (default, original FiDIP): -LAMBDA * BCE(D(f), domain).
+                Unbounded below: the pose net is rewarded for making D arbitrarily
+                wrong, which can destabilise training at larger LAMBDA.
+    'confusion' : +LAMBDA * BCE(D(f), 0.5), domain confusion (Tzeng et al., 2015).
+                Bounded below by LAMBDA*ln 2; its gradient w.r.t. the logit is
+                sigmoid(z) - 0.5, i.e. zero when D outputs 0.5.
+    """
+    mode = config.TRAIN.ADV_LOSS
+    if mode == 'neg_bce':
+        return -config.TRAIN.LAMBDA * criterion_d(domain_logits, domain_label)
+    if mode == 'confusion':
+        return config.TRAIN.LAMBDA * criterion_d(domain_logits, torch.full_like(domain_label, 0.5))
+    raise ValueError("unknown TRAIN.ADV_LOSS '{}' (use 'neg_bce' or 'confusion')".format(mode))
+
+
+def set_requires_grad(model, flag):
+    for param in model.parameters():
+        param.requires_grad_(flag)
+
+
 def train_adaptive(config, train_loader, model_p, model_d, criterion_p, criterion_d, optimizer_p, optimizer_d, epoch, output_dir, tb_log_dir, writer_dict,losses_P_list, losses_D_list, acces_P_list, acces_D_list, acc_num_total, num, losses_p, acc_p, losses_d):
     batch_time = AverageMeter()
     data_time = AverageMeter()
@@ -132,23 +155,29 @@ def train_adaptive(config, train_loader, model_p, model_d, criterion_p, criterio
         optimizer_d.zero_grad()
   
         
-        ######## Step II: Pose_Net Update ########     
+        ######## Step II: Pose_Net Update ########
+        # The domain classifier is locked in this step (paper Sec. IV-B, Stage II).
+        # Previously loss_p.backward() also wrote -LAMBDA * dL_D/dtheta_d into D's
+        # .grad, which was never cleared and got added to D's own gradient in the
+        # next Step I. Gradients still flow through D into the pose features.
+        set_requires_grad(model_d, False)
         domain_logits_p = model_d(feature_outputs)
-        
+
         target = target.cuda(non_blocking=True)
         target_weight = target_weight.cuda(non_blocking=True)
-        loss_p = criterion_p(outputs, target, target_weight) - config.TRAIN.LAMBDA * criterion_d(domain_logits_p, domain_label)
+        loss_p = criterion_p(outputs, target, target_weight) + adversarial_term(config, criterion_d, domain_logits_p, domain_label)
         loss_d_2 = criterion_d(domain_logits_p, domain_label)
-  
+
 
         # compute gradient and do update step
         num_p += 1
         if num_p == 1:
             loss_p.backward(retain_graph = True)
-            optimizer_p.step()  
+            optimizer_p.step()
             optimizer_p.zero_grad()
             num_p = 0
-           
+        set_requires_grad(model_d, True)
+
 
         # measure accuracy and record loss
         losses_p.update(loss_p.item(), input.size(0))
