@@ -18,7 +18,7 @@
 set -euo pipefail
 
 REPO=${REPO:-$SLURM_SUBMIT_DIR}
-DATA_ROOT=${DATA_ROOT:-$REPO/data/syrip}       # built by tools/syrip/build_syrip_v1_1.py
+DATA_ROOT=${DATA_ROOT:-$REPO/data/syrip}       # SyRIP v1.1 from HF omrastogi/Syrip (see README)
 MODEL_FILE=${MODEL_FILE:-$REPO/models/hrnet_fidip.pth}
 CONDA_ENV=${CONDA_ENV:-fidip}                        # conda env create -f environment.yml
 RUN_DIR=${RUN_DIR:-$REPO/runs/eval_released_${SLURM_JOB_ID}}
