@@ -30,7 +30,7 @@ SEED=${SEEDS[$((SLURM_ARRAY_TASK_ID % 3))]}
 LAMBDA=${LAMBDAS[$((SLURM_ARRAY_TASK_ID / 3))]}
 
 REPO=${REPO:-$SLURM_SUBMIT_DIR}
-DATA_ROOT=${DATA_ROOT:-$REPO/data/syrip}        # built by tools/syrip/build_syrip_v1_1.py
+DATA_ROOT=${DATA_ROOT:-$REPO/data/syrip}        # SyRIP v1.1 from HF omrastogi/Syrip (see README)
 COCO_INIT=${COCO_INIT:-$REPO/models/coco/w48_384x288.pth}
 CONDA_ENV=${CONDA_ENV:-fidip}
 CFG=$REPO/experiments/coco/hrnet/w48_384x288_adam_lr1e-3_infant.yaml

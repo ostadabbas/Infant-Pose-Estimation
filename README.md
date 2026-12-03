@@ -30,7 +30,7 @@ The implementation of synthetic infant data generation is in [`syn_generation/`]
 
 ## What's New :fire:
   * **2026-11 revision.** These fixes follow a reproduction report by Anna Buchele (see the [reference fork](https://github.com/abuchele/Infant-Pose-Estimation)).
-    * **SyRIP v1.1.** Built from the v1.0 downloads by `tools/syrip/build_syrip_v1_1.py`. It fixes the 1000 synthetic training labels shipped in `syrip_for_train.zip`, fixes `test11.jpg`, and removes 4 test images that duplicated training images. See [`tools/syrip/SyRIP_CHANGELOG.md`](./tools/syrip/SyRIP_CHANGELOG.md).
+    * **SyRIP v1.1 on Hugging Face:** [omrastogi/Syrip](https://huggingface.co/datasets/omrastogi/Syrip). It fixes the 1000 synthetic training labels shipped in `syrip_for_train.zip`, fixes `test11.jpg`, and removes 4 test images that duplicated training images. See its [CHANGELOG](https://huggingface.co/datasets/omrastogi/Syrip/blob/v1.1/CHANGELOG.md).
     * **Paper recipe is the default training config.** The previous config is kept as `w48_384x288_adam_lr1e-4_infant_legacy.yaml`.
     * **Training fixes.** The domain classifier is now locked during the pose update (as in the paper). New options: `--seed` for deterministic runs, a bounded `confusion` adversarial loss, and no best-epoch selection on the test set by default.
     * **Tooling.** A tested `environment.yml` (Linux and Windows) and SLURM scripts for re-evaluation and retraining.
@@ -126,32 +126,28 @@ Put the files under `${POSE_ROOT}/models` like this:
    ```
 
 ### Data preparation (SyRIP v1.1)
-1. From the [SyRIP dataset page](https://coe.northeastern.edu/Research/AClab/SyRIP/), download **both** `SyRIP.zip` and `syrip_for_train.zip`, and extract them anywhere.
-2. Build SyRIP v1.1 into `data/syrip`:
+1. Download SyRIP v1.1 from [Hugging Face](https://huggingface.co/datasets/omrastogi/Syrip) into `data/syrip` and extract the image archives:
    ```
-   python tools/syrip/build_syrip_v1_1.py \
-       --syrip     <folder from SyRIP.zip that contains annotations/ and images/> \
-       --for-train <folder from syrip_for_train.zip that contains annotations/ and images/> \
-       --out data/syrip
+   hf download omrastogi/Syrip --repo-type dataset --revision v1.1 --local-dir data/syrip
+   cd data/syrip/images
+   tar -xf train_infant.tar
+   tar -xf validate_infant.tar
+   tar -xf validate500_infant.tar
    ```
-
-Which files the build script uses:
-* **From `SyRIP.zip`:** all training and test labels and images (`200R_1000S`, `validate100`, `validate500`).
-* **From `syrip_for_train.zip`:** only the domain-classifier pre-training split `train_pre_infant` (1904 COCO val2017 + 2000 SURREAL images). If your copy does not include it, please contact us.
-
-**Do not use** the train annotation file or `test11.jpg` from `syrip_for_train.zip`. Its synthetic labels are wrong, and the image has the wrong size. The build script checks all of this, and writes `CHANGELOG.md` and `MANIFEST.md5` (checksums) next to the data.
+   This is enough for testing.
+2. **Training only:** FiDIP also needs the domain-classifier pre-training split `train_pre_infant` (2029 COCO + 2028 SURREAL adult images), which is not on Hugging Face. From [`syrip_for_train.zip`](https://coe.northeastern.edu/Research/AClab/SyRIP/), copy `images/train_pre_infant/` and `annotations/person_keypoints_train_pre_infant.json` into `data/syrip`. **Take nothing else from that zip**: its synthetic training labels and `test11.jpg` are wrong.
 
 Result:
 ```
 ${POSE_ROOT}/data/syrip
 |-- annotations
 |   |-- person_keypoints_train_infant.json        200 real + 1000 synthetic
-|   |-- person_keypoints_train_pre_infant.json    domain-classifier pre-training
+|   |-- person_keypoints_train_pre_infant.json    domain-classifier pre-training (step 2)
 |   |-- person_keypoints_validate_infant.json     Test100 (96 images, main benchmark)
 |   `-- person_keypoints_validate500_infant.json  Test500 (496 images)
 |-- images
 |   |-- train_infant/  train_pre_infant/  validate_infant/  validate500_infant/
-`-- CHANGELOG.md  MANIFEST.md5  dedup_report.json  build_info.json
+`-- README.md  CHANGELOG.md  MANIFEST.md5  dedup_report.json  build_info.json  LICENSE
 ```
 
 ### Test the released FiDIP model
