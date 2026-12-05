@@ -1,4 +1,5 @@
-# FiDIP environment (Linux and Windows, NVIDIA GPU with CUDA 12.1-capable driver).
+# FiDIP environment, GPU build (Linux and Windows, NVIDIA driver for CUDA 12.x).
+# No GPU? Use environment-cpu.yml. `python setup_env.py` picks the right one.
 #   conda env create -f environment.yml
 #   conda activate fidip
 # torch comes from the PyTorch cu121 index (on Linux the PyPI wheel is the same
@@ -25,4 +26,5 @@ dependencies:
     - tensorboardX==2.6.2.2
     - protobuf==4.25.5
     - dsntnn==0.5.3
+    - huggingface_hub==0.36.2  # `hf` CLI for the SyRIP download
     - cython==3.0.10  # only to build the optional compiled NMS (lib/Makefile)

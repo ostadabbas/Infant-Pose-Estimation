@@ -34,6 +34,7 @@ The implementation of synthetic infant data generation is in [`syn_generation/`]
     * **Paper recipe is the default training config.** The previous config is kept as `w48_384x288_adam_lr1e-4_infant_legacy.yaml`.
     * **Training fixes.** The domain classifier is now locked during the pose update (as in the paper). New options: `--seed` for deterministic runs, a bounded `confusion` adversarial loss, and no best-epoch selection on the test set by default.
     * **Tooling.** A tested `environment.yml` (Linux and Windows) and SLURM scripts for re-evaluation and retraining.
+    * **CPU support.** The tools run without a GPU (`DEVICE auto|cuda|cpu`). `environment-cpu.yml` is the CPU env; `setup_env.py` detects the GPU and creates the matching env.
   * Release of the [expanded SyRIP dataset](https://coe.northeastern.edu/Research/AClab/Expanded_SyRIP/), with an extra 400 real images in the training set. Please contact us for the dataset password.
   * Release of a [new FiDIP model](https://drive.google.com/file/d/1UHQC63mSEL4Vcuenqg9R3OaNP0Wv_6gd/view?usp=drive_link) trained on the expanded SyRIP dataset.
 
@@ -89,20 +90,35 @@ In these runs the domain-adversarial term gives no gain over fine-tuning; the di
 **Test500 is saturated.** A COCO-pretrained HRNet-W48 with no infant training already reaches 0.980 AP on it, and fine-tuned models score 0.979-0.984. Test500 is therefore useful as a sanity check, not for comparing methods.
 
 ## Environment
-Python 3.12, PyTorch 2.3.1 with CUDA 12.1, and an NVIDIA GPU.
+Python 3.12 and PyTorch 2.3.1. Two builds:
 
-`environment.yml` is tested on Windows 11 and is also used for Linux (Explorer cluster) runs. Inference and evaluation fit on a 4 GB GPU. Training with the paper recipe (batch 64 at 384x288) needs about 80 GB (A100-80GB or H200).
+| File | PyTorch | Use |
+|---|---|---|
+| `environment.yml` | CUDA 12.1 | NVIDIA GPU, driver for CUDA 12.x or newer |
+| `environment-cpu.yml` | CPU only | no NVIDIA GPU, or macOS |
+
+`setup_env.py` picks one for you (see [Installation](#installation)). Both create an env named `fidip` and include `huggingface_hub` (the `hf` CLI used for the SyRIP download).
+
+The code picks the device at run time: config `DEVICE auto` (default) uses the GPU if PyTorch sees one, else the CPU. Append `DEVICE cpu` to any command to force the CPU, or `DEVICE cuda` to fail if there is no GPU. Checkpoints load on either device.
+
+* GPU: tested on Windows 11 and Linux (Explorer cluster). Inference and evaluation fit on a 4 GB GPU. Training with the paper recipe (batch 64 at 384x288) needs about 80 GB (A100-80GB or H200).
+* CPU: testing works (Test100 takes a few minutes). Training runs, but is far too slow for the paper recipe.
 
 `fidip_env.yml` is the original linux-64 export, kept for reference only.
 
 ## Quick Start
 ### Installation
 1. Clone this repo. The cloned directory is called `${POSE_ROOT}` below.
-2. Create the environment:
+2. Create the environment. From any Python 3 with conda on the PATH:
    ```
-   conda env create -f environment.yml
+   python setup_env.py          # detects an NVIDIA GPU; GPU build if usable, else CPU build
    conda activate fidip
    ```
+   `--cpu` / `--gpu` force a build, `--dry-run` only prints the commands. It runs `conda env create` (or `conda env update` if `fidip` exists), then prints the torch version, whether a GPU is visible, and the `hf` version.
+
+   Or by hand: `conda env create -f environment.yml` (GPU) or `conda env create -f environment-cpu.yml` (CPU).
+
+   Already have a `fidip` env without `hf`? Run `pip install huggingface_hub==0.36.2` inside it.
 3. Optional: build the compiled NMS extensions (Linux with `nvcc`):
    ```
    cd ${POSE_ROOT}/lib
@@ -157,7 +173,7 @@ python tools/test_adaptive_model.py \
     --cfg experiments/coco/hrnet/w48_384x288_adam_lr1e-3_infant.yaml \
     TEST.MODEL_FILE models/hrnet_fidip.pth TEST.USE_GT_BBOX True
 ```
-Add `DATASET.TEST_SET validate500_infant` to evaluate on Test500 instead.
+Add `DATASET.TEST_SET validate500_infant` to evaluate on Test500 instead. The log says which device is used (`=> device: cuda ...` or `=> device: cpu ...`).
 
 ### Training on SyRIP
 The default config is the paper recipe:

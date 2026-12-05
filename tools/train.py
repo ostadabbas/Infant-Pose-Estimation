@@ -31,6 +31,7 @@ from core.function import validate
 from utils.utils import get_optimizer
 from utils.utils import save_checkpoint
 from utils.utils import create_logger
+from utils.device import get_device, wrap_model, pin_memory
 from utils.utils import get_model_summary
 from utils.seed import seed_everything, loader_kwargs
 
@@ -94,6 +95,7 @@ def main():
     cudnn.benchmark = cfg.CUDNN.BENCHMARK
     torch.backends.cudnn.deterministic = cfg.CUDNN.DETERMINISTIC
     torch.backends.cudnn.enabled = cfg.CUDNN.ENABLED
+    device = get_device(cfg)
     if args.seed is not None:
         seed_everything(args.seed)
         logger.info('=> seed {}: deterministic algorithms on, cudnn.benchmark off'.format(args.seed))
@@ -122,12 +124,12 @@ def main():
     #writer_dict['writer'].add_graph(model, (dump_input, ), verbose=False)
     logger.info(get_model_summary(model, dump_input))
 
-    model = torch.nn.DataParallel(model, device_ids=cfg.GPUS).cuda()
+    model = wrap_model(model, cfg, device)
 
     # define loss function (criterion) and optimizer
     criterion = JointsMSELoss(
         use_target_weight=cfg.LOSS.USE_TARGET_WEIGHT
-    ).cuda()
+    ).to(device)
 
     # Data loading code
     normalize = transforms.Normalize(
@@ -153,7 +155,7 @@ def main():
         batch_size=cfg.TRAIN.BATCH_SIZE_PER_GPU*len(cfg.GPUS),
         shuffle=cfg.TRAIN.SHUFFLE,
         num_workers=cfg.WORKERS,
-        pin_memory=cfg.PIN_MEMORY,
+        pin_memory=pin_memory(cfg, device),
         **loader_kwargs(args.seed)
     )
     valid_loader = torch.utils.data.DataLoader(
@@ -161,7 +163,7 @@ def main():
         batch_size=cfg.TEST.BATCH_SIZE_PER_GPU*len(cfg.GPUS),
         shuffle=False,
         num_workers=cfg.WORKERS,
-        pin_memory=cfg.PIN_MEMORY
+        pin_memory=pin_memory(cfg, device)
     )
 
     best_perf = 0.0
@@ -175,7 +177,7 @@ def main():
 
     if cfg.AUTO_RESUME and os.path.exists(checkpoint_file):
         logger.info("=> loading checkpoint '{}'".format(checkpoint_file))
-        checkpoint = torch.load(checkpoint_file)
+        checkpoint = torch.load(checkpoint_file, map_location='cpu')
         begin_epoch = checkpoint['epoch']
         best_perf = checkpoint['perf']
         last_epoch = checkpoint['epoch']

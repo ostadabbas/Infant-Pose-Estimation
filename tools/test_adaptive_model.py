@@ -29,6 +29,7 @@ from core.loss import JointsMSELoss
 #from core.function import validate
 from core.function import validate_feature
 from utils.utils import create_logger
+from utils.device import get_device, wrap_model, pin_memory
 from pathlib import Path
 
 import dataset
@@ -84,6 +85,7 @@ def main():
     cudnn.benchmark = cfg.CUDNN.BENCHMARK
     torch.backends.cudnn.deterministic = cfg.CUDNN.DETERMINISTIC
     torch.backends.cudnn.enabled = cfg.CUDNN.ENABLED
+    device = get_device(cfg)
 
     model_p, model_d = eval('models.'+cfg.MODEL.NAME+'.get_adaptive_pose_net')(
         cfg, is_train=False
@@ -91,20 +93,20 @@ def main():
 
     if cfg.TEST.MODEL_FILE:
         logger.info('=> loading model from {}'.format(cfg.TEST.MODEL_FILE))
-        model_p.load_state_dict(torch.load(cfg.TEST.MODEL_FILE), strict=False)
+        model_p.load_state_dict(torch.load(cfg.TEST.MODEL_FILE, map_location='cpu'), strict=False)
     else:
         model_state_file = os.path.join(
             final_output_dir, 'final_state.pth'
         )
         logger.info('=> loading model from {}'.format(model_state_file))
-        model_p.load_state_dict(torch.load(model_state_file))
+        model_p.load_state_dict(torch.load(model_state_file, map_location='cpu'))
 
-    model_p = torch.nn.DataParallel(model_p, device_ids=cfg.GPUS).cuda()
+    model_p = wrap_model(model_p, cfg, device)
 
     # define pose loss function (criterion) and optimizer
     criterion_p = JointsMSELoss(
         use_target_weight=cfg.LOSS.USE_TARGET_WEIGHT
-    ).cuda()
+    ).to(device)
 
     # Data loading code
     normalize = transforms.Normalize(
@@ -122,7 +124,7 @@ def main():
         batch_size=cfg.TEST.BATCH_SIZE_PER_GPU*len(cfg.GPUS),
         shuffle=False,
         num_workers=cfg.WORKERS,
-        pin_memory=True
+        pin_memory=pin_memory(cfg, device)
     )
 
     # evaluate on validation set

@@ -36,6 +36,7 @@ def train(config, train_loader, model, criterion, optimizer, epoch,
 
     # switch to train mode
     model.train()
+    device = next(model.parameters()).device
 
     end = time.time()
     for i, (input, target, target_weight, meta) in enumerate(train_loader):
@@ -46,8 +47,8 @@ def train(config, train_loader, model, criterion, optimizer, epoch,
         feature_outputs, outputs = model(input)
 
         #print('aaaaaaaaaaa: ', np.shape(outputs))
-        target = target.cuda(non_blocking=True)
-        target_weight = target_weight.cuda(non_blocking=True)
+        target = target.to(device, non_blocking=True)
+        target_weight = target_weight.to(device, non_blocking=True)
 
         if isinstance(outputs, list):
             loss = criterion(outputs[0], target, target_weight)
@@ -131,6 +132,7 @@ def train_adaptive(config, train_loader, model_p, model_d, criterion_p, criterio
    
     # switch to train mode
     model_d.train()
+    device = next(model_d.parameters()).device
     model_p.train()
     end = time.time()
 
@@ -147,7 +149,7 @@ def train_adaptive(config, train_loader, model_p, model_d, criterion_p, criterio
         ######## Step I: Domain Classifier Update ########
         # compute for domain classifier
         domain_logits = model_d(feature_outputs.detach())
-        domain_label = (meta['synthetic'].unsqueeze(-1)*1.0).cuda()
+        domain_label = (meta['synthetic'].unsqueeze(-1)*1.0).to(device)
      
         loss_d = criterion_d(domain_logits, domain_label) 
         loss_d.backward(retain_graph = True)
@@ -163,8 +165,8 @@ def train_adaptive(config, train_loader, model_p, model_d, criterion_p, criterio
         set_requires_grad(model_d, False)
         domain_logits_p = model_d(feature_outputs)
 
-        target = target.cuda(non_blocking=True)
-        target_weight = target_weight.cuda(non_blocking=True)
+        target = target.to(device, non_blocking=True)
+        target_weight = target_weight.to(device, non_blocking=True)
         loss_p = criterion_p(outputs, target, target_weight) + adversarial_term(config, criterion_d, domain_logits_p, domain_label)
         loss_d_2 = criterion_d(domain_logits_p, domain_label)
 
@@ -240,6 +242,7 @@ def validate(config, val_loader, val_dataset, model, criterion, output_dir,
 
     # switch to evaluate mode
     model.eval()
+    device = next(model.parameters()).device
 
     num_samples = len(val_dataset)
     all_preds = np.zeros(
@@ -265,7 +268,7 @@ def validate(config, val_loader, val_dataset, model, criterion, output_dir,
                 # this part is ugly, because pytorch has not supported negative index
                 # input_flipped = model(input[:, :, :, ::-1])
                 input_flipped = np.flip(input.cpu().numpy(), 3).copy()
-                input_flipped = torch.from_numpy(input_flipped).cuda()
+                input_flipped = torch.from_numpy(input_flipped).to(device)
                 _, outputs_flipped = model(input_flipped)
 
                 if isinstance(outputs_flipped, list):
@@ -275,12 +278,12 @@ def validate(config, val_loader, val_dataset, model, criterion, output_dir,
 
                 output_flipped = flip_back(output_flipped.cpu().numpy(),
                                            val_dataset.flip_pairs)
-                output_flipped = torch.from_numpy(output_flipped.copy()).cuda()
+                output_flipped = torch.from_numpy(output_flipped.copy()).to(device)
 
                 output = (output + output_flipped) * 0.5
 
-            target = target.cuda(non_blocking=True)
-            target_weight = target_weight.cuda(non_blocking=True)
+            target = target.to(device, non_blocking=True)
+            target_weight = target_weight.to(device, non_blocking=True)
 
             loss = criterion(output, target, target_weight)
 
@@ -382,6 +385,7 @@ def validate_adaptive(config, val_loader, val_dataset, model_p, criterion_p, out
 
     # switch to evaluate mode
     model_p.eval()
+    device = next(model_p.parameters()).device
 
     num_samples = len(val_dataset)
     all_preds = np.zeros((num_samples, config.MODEL.NUM_JOINTS, 3),
@@ -409,7 +413,7 @@ def validate_adaptive(config, val_loader, val_dataset, model_p, criterion_p, out
                 # this part is ugly, because pytorch has not supported negative index
                 # input_flipped = model(input[:, :, :, ::-1])
                 input_flipped = np.flip(input.cpu().numpy(), 3).copy()
-                input_flipped = torch.from_numpy(input_flipped).cuda()
+                input_flipped = torch.from_numpy(input_flipped).to(device)
                 _, outputs_flipped = model_p(input_flipped)
 
                 if isinstance(outputs_flipped, list):
@@ -419,12 +423,12 @@ def validate_adaptive(config, val_loader, val_dataset, model_p, criterion_p, out
                     
                 output_flipped = flip_back(output_flipped.cpu().numpy(),
                                            val_dataset.flip_pairs)
-                output_flipped = torch.from_numpy(output_flipped.copy()).cuda()
+                output_flipped = torch.from_numpy(output_flipped.copy()).to(device)
 
                 output = (output + output_flipped) * 0.5
 
-            target = target.cuda(non_blocking=True)
-            target_weight = target_weight.cuda(non_blocking=True)
+            target = target.to(device, non_blocking=True)
+            target_weight = target_weight.to(device, non_blocking=True)
             loss = criterion_p(output, target, target_weight)
 
             num_images = input.size(0)
@@ -503,6 +507,7 @@ def validate_feature(config, val_loader, val_dataset, model_p, criterion_p, outp
 
     # switch to evaluate mode
     model_p.eval()
+    device = next(model_p.parameters()).device
     
     num_samples = len(val_dataset)
     all_preds = np.zeros((num_samples, config.MODEL.NUM_JOINTS, 3),
@@ -539,7 +544,7 @@ def validate_feature(config, val_loader, val_dataset, model_p, criterion_p, outp
                 # this part is ugly, because pytorch has not supported negative index
                 # input_flipped = model(input[:, :, :, ::-1])
                 input_flipped = np.flip(input.cpu().numpy(), 3).copy()
-                input_flipped = torch.from_numpy(input_flipped).cuda()
+                input_flipped = torch.from_numpy(input_flipped).to(device)
                 feature_outputs_flipped, outputs_flipped = model_p(input_flipped)
 
                 if isinstance(outputs_flipped, list):
@@ -549,12 +554,12 @@ def validate_feature(config, val_loader, val_dataset, model_p, criterion_p, outp
                 
                 output_flipped = flip_back(output_flipped.cpu().numpy(),
                                            val_dataset.flip_pairs)
-                output_flipped = torch.from_numpy(output_flipped.copy()).cuda()
+                output_flipped = torch.from_numpy(output_flipped.copy()).to(device)
 
                 output = (output + output_flipped) * 0.5
 
-            target = target.cuda(non_blocking=True)
-            target_weight = target_weight.cuda(non_blocking=True)
+            target = target.to(device, non_blocking=True)
+            target_weight = target_weight.to(device, non_blocking=True)
 
             loss = criterion_p(output, target, target_weight)
 

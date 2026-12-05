@@ -33,6 +33,7 @@ from core.function import validate_adaptive
 from utils.utils import get_optimizer
 from utils.utils import save_checkpoint
 from utils.utils import create_logger
+from utils.device import get_device, wrap_model, pin_memory
 from utils.utils import get_model_summary
 from utils.seed import seed_everything, loader_kwargs
 from utils.sampler import BalancedBatchSampler
@@ -99,6 +100,7 @@ def main():
     cudnn.benchmark = cfg.CUDNN.BENCHMARK
     torch.backends.cudnn.deterministic = cfg.CUDNN.DETERMINISTIC
     torch.backends.cudnn.enabled = cfg.CUDNN.ENABLED
+    device = get_device(cfg)
     if args.seed is not None:
         seed_everything(args.seed)
         logger.info('=> seed {}: deterministic algorithms on, cudnn.benchmark off'.format(args.seed))
@@ -109,7 +111,7 @@ def main():
 
     if cfg.TRAIN.CHECKPOINT:
         logger.info('=> loading model from {}'.format(cfg.TRAIN.CHECKPOINT))
-        model_p.load_state_dict(torch.load(cfg.TRAIN.CHECKPOINT))
+        model_p.load_state_dict(torch.load(cfg.TRAIN.CHECKPOINT, map_location='cpu'))
 
 
     # copy model file
@@ -133,19 +135,19 @@ def main():
     
     logger.info(get_model_summary(model_p, dump_input))
     
-    model_p = torch.nn.DataParallel(model_p, device_ids=cfg.GPUS).cuda()
-    model_d = torch.nn.DataParallel(model_d, device_ids=cfg.GPUS).cuda()
+    model_p = wrap_model(model_p, cfg, device)
+    model_d = wrap_model(model_d, cfg, device)
 
     # define loss function (criterion) and optimizer for pose_net
     criterion_p = JointsMSELoss(
         use_target_weight=cfg.LOSS.USE_TARGET_WEIGHT
-    ).cuda()
+    ).to(device)
     
     optimizer_p = get_optimizer(cfg, model_p)
 
 
     # define loss function (criterion) and optimizer for domain
-    criterion_d = torch.nn.BCEWithLogitsLoss().cuda()
+    criterion_d = torch.nn.BCEWithLogitsLoss().to(device)
     optimizer_d = get_optimizer(cfg, model_d)
 
 
@@ -191,7 +193,7 @@ def main():
         batch_size=cfg.TRAIN.PRE_BATCH_SIZE_PER_GPU*len(cfg.GPUS),
         shuffle=cfg.TRAIN.SHUFFLE,
         num_workers=cfg.WORKERS,
-        pin_memory=cfg.PIN_MEMORY,
+        pin_memory=pin_memory(cfg, device),
         **loader_kwargs(args.seed)
     )
     
@@ -201,7 +203,7 @@ def main():
         sampler=BalancedBatchSampler(train_dataset, syn_labels),
         batch_size=cfg.TRAIN.BATCH_SIZE_PER_GPU*len(cfg.GPUS),
         num_workers=cfg.WORKERS,
-        pin_memory=cfg.PIN_MEMORY,
+        pin_memory=pin_memory(cfg, device),
         **loader_kwargs(args.seed)
     )
 
@@ -210,7 +212,7 @@ def main():
         batch_size=cfg.TEST.BATCH_SIZE_PER_GPU*len(cfg.GPUS),
         shuffle=False,
         num_workers=cfg.WORKERS,
-        pin_memory=cfg.PIN_MEMORY
+        pin_memory=pin_memory(cfg, device)
     )
     
     
@@ -224,7 +226,7 @@ def main():
 
     if cfg.AUTO_RESUME and os.path.exists(checkpoint_file):
         logger.info("=> loading checkpoint '{}'".format(checkpoint_file))
-        checkpoint = torch.load(checkpoint_file)
+        checkpoint = torch.load(checkpoint_file, map_location='cpu')
         begin_epoch = checkpoint['epoch']
         best_perf = checkpoint['perf']
         last_epoch = checkpoint['epoch']
@@ -272,7 +274,7 @@ def main():
             #print(feature_outputs.size())
             # compute for domain classifier
             domain_logits = model_d(feature_outputs.detach())
-            domain_label = (meta['synthetic'].unsqueeze(-1)*1.0).cuda(non_blocking=True)
+            domain_label = (meta['synthetic'].unsqueeze(-1)*1.0).to(device, non_blocking=True)
             # print(domain_label)
           
             loss_d = criterion_d(domain_logits, domain_label)

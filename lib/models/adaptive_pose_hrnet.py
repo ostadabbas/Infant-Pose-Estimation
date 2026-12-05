@@ -521,7 +521,7 @@ class PoseHighResolutionNet(nn.Module):
                         nn.init.constant_(m.bias, 0)
 
         if os.path.isfile(pretrained):
-            pretrained_state_dict = torch.load(pretrained)
+            pretrained_state_dict = torch.load(pretrained, map_location='cpu')
             logger.info('=> loading pretrained model {}'.format(pretrained))
 
             need_init_state_dict = {}
@@ -539,7 +539,7 @@ class PoseHighResolutionNet(nn.Module):
                 len(need_init_state_dict),
                 sorted({k.split('.')[0] for k in missing}) or 'none'))
             '''
-            checkpoint = torch.load(pretrained)
+            checkpoint = torch.load(pretrained, map_location='cpu')
             
             state_dict_old = checkpoint
             state_dict = OrderedDict()

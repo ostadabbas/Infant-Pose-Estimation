@@ -20,6 +20,7 @@ _C.OUTPUT_DIR = ''
 _C.LOG_DIR = ''
 _C.DATA_DIR = ''
 _C.GPUS = (0,)
+_C.DEVICE = 'auto'  # auto | cuda | cpu (auto = GPU if torch sees one)
 _C.WORKERS = 4
 _C.PRINT_FREQ = 20
 _C.AUTO_RESUME = False

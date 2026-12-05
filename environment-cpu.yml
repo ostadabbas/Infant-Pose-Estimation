@@ -1,0 +1,32 @@
+# FiDIP environment, CPU-only build (no NVIDIA GPU, or macOS).
+#   conda env create -f environment-cpu.yml
+#   conda activate fidip
+# Same packages as environment.yml, but torch comes from the PyTorch CPU index
+# (much smaller download). macOS has no "+cpu" wheels; PyPI's are CPU builds there.
+# The code picks the device itself (config DEVICE auto), so the commands in the
+# README are the same. CPU is fine for testing; training is very slow.
+name: fidip
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+    - --extra-index-url https://download.pytorch.org/whl/cpu
+    - torch==2.3.1+cpu; sys_platform != "darwin"
+    - torchvision==0.18.1+cpu; sys_platform != "darwin"
+    - torch==2.3.1; sys_platform == "darwin"
+    - torchvision==0.18.1; sys_platform == "darwin"
+    - numpy==1.26.4
+    - opencv-python==4.10.0.84
+    - pillow==10.3.0
+    - pycocotools==2.0.8
+    - json-tricks==3.17.3
+    - yacs==0.1.8
+    - pyyaml==6.0.1
+    - tensorboard==2.17.1
+    - tensorboardX==2.6.2.2
+    - protobuf==4.25.5
+    - dsntnn==0.5.3
+    - huggingface_hub==0.36.2  # `hf` CLI for the SyRIP download
+    - cython==3.0.10  # only to build the optional compiled NMS (lib/Makefile)
