@@ -36,6 +36,7 @@ def train(config, train_loader, model, criterion, optimizer, epoch,
 
     # switch to train mode
     model.train()
+    device = next(model.parameters()).device
 
     end = time.time()
     for i, (input, target, target_weight, meta) in enumerate(train_loader):
@@ -46,8 +47,8 @@ def train(config, train_loader, model, criterion, optimizer, epoch,
         feature_outputs, outputs = model(input)
 
         #print('aaaaaaaaaaa: ', np.shape(outputs))
-        target = target.cuda(non_blocking=True)
-        target_weight = target_weight.cuda(non_blocking=True)
+        target = target.to(device, non_blocking=True)
+        target_weight = target_weight.to(device, non_blocking=True)
 
         if isinstance(outputs, list):
             loss = criterion(outputs[0], target, target_weight)
@@ -101,6 +102,29 @@ def train(config, train_loader, model, criterion, optimizer, epoch,
             save_debug_images(config, input, meta, target, pred*4, output,
                               prefix)
 
+def adversarial_term(config, criterion_d, domain_logits, domain_label):
+    """Domain term added to the pose loss, selected by TRAIN.ADV_LOSS.
+
+    'neg_bce'   (default, original FiDIP): -LAMBDA * BCE(D(f), domain).
+                Unbounded below: the pose net is rewarded for making D arbitrarily
+                wrong, which can destabilise training at larger LAMBDA.
+    'confusion' : +LAMBDA * BCE(D(f), 0.5), domain confusion (Tzeng et al., 2015).
+                Bounded below by LAMBDA*ln 2; its gradient w.r.t. the logit is
+                sigmoid(z) - 0.5, i.e. zero when D outputs 0.5.
+    """
+    mode = config.TRAIN.ADV_LOSS
+    if mode == 'neg_bce':
+        return -config.TRAIN.LAMBDA * criterion_d(domain_logits, domain_label)
+    if mode == 'confusion':
+        return config.TRAIN.LAMBDA * criterion_d(domain_logits, torch.full_like(domain_label, 0.5))
+    raise ValueError("unknown TRAIN.ADV_LOSS '{}' (use 'neg_bce' or 'confusion')".format(mode))
+
+
+def set_requires_grad(model, flag):
+    for param in model.parameters():
+        param.requires_grad_(flag)
+
+
 def train_adaptive(config, train_loader, model_p, model_d, criterion_p, criterion_d, optimizer_p, optimizer_d, epoch, output_dir, tb_log_dir, writer_dict,losses_P_list, losses_D_list, acces_P_list, acces_D_list, acc_num_total, num, losses_p, acc_p, losses_d):
     batch_time = AverageMeter()
     data_time = AverageMeter()
@@ -108,6 +132,7 @@ def train_adaptive(config, train_loader, model_p, model_d, criterion_p, criterio
    
     # switch to train mode
     model_d.train()
+    device = next(model_d.parameters()).device
     model_p.train()
     end = time.time()
 
@@ -124,7 +149,7 @@ def train_adaptive(config, train_loader, model_p, model_d, criterion_p, criterio
         ######## Step I: Domain Classifier Update ########
         # compute for domain classifier
         domain_logits = model_d(feature_outputs.detach())
-        domain_label = (meta['synthetic'].unsqueeze(-1)*1.0).cuda()
+        domain_label = (meta['synthetic'].unsqueeze(-1)*1.0).to(device)
      
         loss_d = criterion_d(domain_logits, domain_label) 
         loss_d.backward(retain_graph = True)
@@ -132,23 +157,29 @@ def train_adaptive(config, train_loader, model_p, model_d, criterion_p, criterio
         optimizer_d.zero_grad()
   
         
-        ######## Step II: Pose_Net Update ########     
+        ######## Step II: Pose_Net Update ########
+        # The domain classifier is locked in this step (paper Sec. IV-B, Stage II).
+        # Previously loss_p.backward() also wrote -LAMBDA * dL_D/dtheta_d into D's
+        # .grad, which was never cleared and got added to D's own gradient in the
+        # next Step I. Gradients still flow through D into the pose features.
+        set_requires_grad(model_d, False)
         domain_logits_p = model_d(feature_outputs)
-        
-        target = target.cuda(non_blocking=True)
-        target_weight = target_weight.cuda(non_blocking=True)
-        loss_p = criterion_p(outputs, target, target_weight) - config.TRAIN.LAMBDA * criterion_d(domain_logits_p, domain_label)
+
+        target = target.to(device, non_blocking=True)
+        target_weight = target_weight.to(device, non_blocking=True)
+        loss_p = criterion_p(outputs, target, target_weight) + adversarial_term(config, criterion_d, domain_logits_p, domain_label)
         loss_d_2 = criterion_d(domain_logits_p, domain_label)
-  
+
 
         # compute gradient and do update step
         num_p += 1
         if num_p == 1:
             loss_p.backward(retain_graph = True)
-            optimizer_p.step()  
+            optimizer_p.step()
             optimizer_p.zero_grad()
             num_p = 0
-           
+        set_requires_grad(model_d, True)
+
 
         # measure accuracy and record loss
         losses_p.update(loss_p.item(), input.size(0))
@@ -211,6 +242,7 @@ def validate(config, val_loader, val_dataset, model, criterion, output_dir,
 
     # switch to evaluate mode
     model.eval()
+    device = next(model.parameters()).device
 
     num_samples = len(val_dataset)
     all_preds = np.zeros(
@@ -236,7 +268,7 @@ def validate(config, val_loader, val_dataset, model, criterion, output_dir,
                 # this part is ugly, because pytorch has not supported negative index
                 # input_flipped = model(input[:, :, :, ::-1])
                 input_flipped = np.flip(input.cpu().numpy(), 3).copy()
-                input_flipped = torch.from_numpy(input_flipped).cuda()
+                input_flipped = torch.from_numpy(input_flipped).to(device)
                 _, outputs_flipped = model(input_flipped)
 
                 if isinstance(outputs_flipped, list):
@@ -246,12 +278,12 @@ def validate(config, val_loader, val_dataset, model, criterion, output_dir,
 
                 output_flipped = flip_back(output_flipped.cpu().numpy(),
                                            val_dataset.flip_pairs)
-                output_flipped = torch.from_numpy(output_flipped.copy()).cuda()
+                output_flipped = torch.from_numpy(output_flipped.copy()).to(device)
 
                 output = (output + output_flipped) * 0.5
 
-            target = target.cuda(non_blocking=True)
-            target_weight = target_weight.cuda(non_blocking=True)
+            target = target.to(device, non_blocking=True)
+            target_weight = target_weight.to(device, non_blocking=True)
 
             loss = criterion(output, target, target_weight)
 
@@ -353,6 +385,7 @@ def validate_adaptive(config, val_loader, val_dataset, model_p, criterion_p, out
 
     # switch to evaluate mode
     model_p.eval()
+    device = next(model_p.parameters()).device
 
     num_samples = len(val_dataset)
     all_preds = np.zeros((num_samples, config.MODEL.NUM_JOINTS, 3),
@@ -380,7 +413,7 @@ def validate_adaptive(config, val_loader, val_dataset, model_p, criterion_p, out
                 # this part is ugly, because pytorch has not supported negative index
                 # input_flipped = model(input[:, :, :, ::-1])
                 input_flipped = np.flip(input.cpu().numpy(), 3).copy()
-                input_flipped = torch.from_numpy(input_flipped).cuda()
+                input_flipped = torch.from_numpy(input_flipped).to(device)
                 _, outputs_flipped = model_p(input_flipped)
 
                 if isinstance(outputs_flipped, list):
@@ -390,12 +423,12 @@ def validate_adaptive(config, val_loader, val_dataset, model_p, criterion_p, out
                     
                 output_flipped = flip_back(output_flipped.cpu().numpy(),
                                            val_dataset.flip_pairs)
-                output_flipped = torch.from_numpy(output_flipped.copy()).cuda()
+                output_flipped = torch.from_numpy(output_flipped.copy()).to(device)
 
                 output = (output + output_flipped) * 0.5
 
-            target = target.cuda(non_blocking=True)
-            target_weight = target_weight.cuda(non_blocking=True)
+            target = target.to(device, non_blocking=True)
+            target_weight = target_weight.to(device, non_blocking=True)
             loss = criterion_p(output, target, target_weight)
 
             num_images = input.size(0)
@@ -474,6 +507,7 @@ def validate_feature(config, val_loader, val_dataset, model_p, criterion_p, outp
 
     # switch to evaluate mode
     model_p.eval()
+    device = next(model_p.parameters()).device
     
     num_samples = len(val_dataset)
     all_preds = np.zeros((num_samples, config.MODEL.NUM_JOINTS, 3),
@@ -510,7 +544,7 @@ def validate_feature(config, val_loader, val_dataset, model_p, criterion_p, outp
                 # this part is ugly, because pytorch has not supported negative index
                 # input_flipped = model(input[:, :, :, ::-1])
                 input_flipped = np.flip(input.cpu().numpy(), 3).copy()
-                input_flipped = torch.from_numpy(input_flipped).cuda()
+                input_flipped = torch.from_numpy(input_flipped).to(device)
                 feature_outputs_flipped, outputs_flipped = model_p(input_flipped)
 
                 if isinstance(outputs_flipped, list):
@@ -520,12 +554,12 @@ def validate_feature(config, val_loader, val_dataset, model_p, criterion_p, outp
                 
                 output_flipped = flip_back(output_flipped.cpu().numpy(),
                                            val_dataset.flip_pairs)
-                output_flipped = torch.from_numpy(output_flipped.copy()).cuda()
+                output_flipped = torch.from_numpy(output_flipped.copy()).to(device)
 
                 output = (output + output_flipped) * 0.5
 
-            target = target.cuda(non_blocking=True)
-            target_weight = target_weight.cuda(non_blocking=True)
+            target = target.to(device, non_blocking=True)
+            target_weight = target_weight.to(device, non_blocking=True)
 
             loss = criterion_p(output, target, target_weight)
 

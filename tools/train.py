@@ -31,7 +31,9 @@ from core.function import validate
 from utils.utils import get_optimizer
 from utils.utils import save_checkpoint
 from utils.utils import create_logger
+from utils.device import get_device, wrap_model, pin_memory
 from utils.utils import get_model_summary
+from utils.seed import seed_everything, loader_kwargs
 
 import dataset
 import models
@@ -68,6 +70,12 @@ def parse_args():
                         type=str,
                         default='')
 
+    parser.add_argument('--seed',
+                        help='seed all RNGs and use deterministic kernels '
+                             '(overrides CUDNN.BENCHMARK/DETERMINISTIC)',
+                        type=int,
+                        default=None)
+
     args = parser.parse_args()
 
     return args
@@ -87,6 +95,10 @@ def main():
     cudnn.benchmark = cfg.CUDNN.BENCHMARK
     torch.backends.cudnn.deterministic = cfg.CUDNN.DETERMINISTIC
     torch.backends.cudnn.enabled = cfg.CUDNN.ENABLED
+    device = get_device(cfg)
+    if args.seed is not None:
+        seed_everything(args.seed)
+        logger.info('=> seed {}: deterministic algorithms on, cudnn.benchmark off'.format(args.seed))
 
     model = eval('models.'+cfg.MODEL.NAME+'.get_pose_net')(
         cfg, is_train=True
@@ -112,12 +124,12 @@ def main():
     #writer_dict['writer'].add_graph(model, (dump_input, ), verbose=False)
     logger.info(get_model_summary(model, dump_input))
 
-    model = torch.nn.DataParallel(model, device_ids=cfg.GPUS).cuda()
+    model = wrap_model(model, cfg, device)
 
     # define loss function (criterion) and optimizer
     criterion = JointsMSELoss(
         use_target_weight=cfg.LOSS.USE_TARGET_WEIGHT
-    ).cuda()
+    ).to(device)
 
     # Data loading code
     normalize = transforms.Normalize(
@@ -143,14 +155,15 @@ def main():
         batch_size=cfg.TRAIN.BATCH_SIZE_PER_GPU*len(cfg.GPUS),
         shuffle=cfg.TRAIN.SHUFFLE,
         num_workers=cfg.WORKERS,
-        pin_memory=cfg.PIN_MEMORY
+        pin_memory=pin_memory(cfg, device),
+        **loader_kwargs(args.seed)
     )
     valid_loader = torch.utils.data.DataLoader(
         valid_dataset,
         batch_size=cfg.TEST.BATCH_SIZE_PER_GPU*len(cfg.GPUS),
         shuffle=False,
         num_workers=cfg.WORKERS,
-        pin_memory=cfg.PIN_MEMORY
+        pin_memory=pin_memory(cfg, device)
     )
 
     best_perf = 0.0
@@ -164,7 +177,7 @@ def main():
 
     if cfg.AUTO_RESUME and os.path.exists(checkpoint_file):
         logger.info("=> loading checkpoint '{}'".format(checkpoint_file))
-        checkpoint = torch.load(checkpoint_file)
+        checkpoint = torch.load(checkpoint_file, map_location='cpu')
         begin_epoch = checkpoint['epoch']
         best_perf = checkpoint['perf']
         last_epoch = checkpoint['epoch']
@@ -207,7 +220,7 @@ def main():
             'best_state_dict': model.module.state_dict(),
             'perf': perf_indicator,
             'optimizer': optimizer.state_dict(),
-        }, best_model, final_output_dir)
+        }, best_model and cfg.TRAIN.SAVE_BEST_ON_TEST, final_output_dir)
 
     final_model_state_file = os.path.join(
         final_output_dir, 'final_state.pth'
@@ -215,6 +228,9 @@ def main():
     logger.info('=> saving final model state to {}'.format(
         final_model_state_file)
     )
+    logger.info('=> report final_state.pth (last epoch); the per-epoch scores above are on '
+                'the test set and are for monitoring only (TRAIN.SAVE_BEST_ON_TEST={})'.format(
+                    cfg.TRAIN.SAVE_BEST_ON_TEST))
     torch.save(model.module.state_dict(), final_model_state_file)
     writer_dict['writer'].close()
 

@@ -245,17 +245,11 @@ class SYRIPDataset(JointsDataset):
         return center, scale
 
     def image_path_from_index(self, index):
-        if self.image_set == 'validate_infant':
-            data_name = self.image_set
-            file_name = 'test' + str(index) + '.jpg'
-        elif self.image_set == 'train_pre_infant' or self.image_set == 'train_infant':
-            data_name = self.image_set
-            file_name = 'train' + '%05d.jpg' % index
-
-        image_path = os.path.join(
-            self.root, 'images', data_name, file_name)
-
-        return image_path
+        # Use the file_name stored in the annotation json, so any split name
+        # (e.g. validate500_infant) works. For the original splits this gives
+        # the same paths as before: test<id>.jpg / train<id:05d>.jpg.
+        file_name = self.syrip.loadImgs(index)[0]['file_name']
+        return os.path.join(self.root, 'images', self.image_set, file_name)
 
     def _load_syrip_person_detection_results(self):
         all_boxes = None
@@ -317,15 +311,13 @@ class SYRIPDataset(JointsDataset):
         )
 
         # person x (keypoints)
+        # Map each image path back to its annotation id. (Parsing the id out of the
+        # path failed on Windows separators and for split names other than the three
+        # original ones, e.g. validate500_infant.)
+        path_to_id = {self.image_path_from_index(i): i for i in self.image_set_index}
         _kpts = []
         for idx, kpt in enumerate(preds):
-            if self.image_set == 'validate_infant':
-                _img = int(img_path[idx].split('/')[-1][4:-4])
-            elif self.image_set == 'train_pre_infant' or self.image_set == 'train_infant':
-                _img = int(img_path[idx].split('/')[-1][5:-4])
-            else:
-                _img = int(img_path[idx][-16:-4])
-            #print(_img)
+            _img = path_to_id[img_path[idx]]
             _kpts.append({
                 'keypoints': kpt,
                 'center': all_boxes[idx][0:2],
